@@ -1,12 +1,15 @@
 package main
 
 import (
+	"PersonalWebsiteGO/background"
 	"PersonalWebsiteGO/config"
 	"PersonalWebsiteGO/handlers"
 	"PersonalWebsiteGO/middleware"
-	"PersonalWebsiteGO/background"
+	"bytes"
 	"fmt"
 	"log"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -14,19 +17,81 @@ import (
 	"github.com/joho/godotenv"
 )
 
-func renderWithTime(c *fiber.Ctx, view string, data fiber.Map, layout string) error {
-	start := time.Now()
-	if data == nil {
-		data = fiber.Map{}
-	}
-	duration := time.Since(start).Seconds()
-	data["RenderTime"] = fmt.Sprintf("%.2f", duration)
+// renderTimePlaceholder is written into the footer by the layout and replaced
+// by requestTimer once the whole response (handler + template) has been built.
+var renderTimePlaceholder = []byte("__RENDER_TIME__")
 
-	if err := c.Render(view, data, layout); err != nil {
-		fmt.Println("Template render error:", err)
+// requestTimer times the full request, including template rendering, and
+// writes the result into HTML responses in place of renderTimePlaceholder.
+func requestTimer(c *fiber.Ctx) error {
+	start := time.Now()
+	err := c.Next()
+
+	// Only touch HTML: calling Body() on a streamed static file (e.g. a video)
+	// would read the whole file into memory.
+	if !strings.HasPrefix(string(c.Response().Header.ContentType()), fiber.MIMETextHTML) {
 		return err
 	}
-	return nil
+	body := c.Response().Body()
+	if bytes.Contains(body, renderTimePlaceholder) {
+		elapsed := fmt.Sprintf("%.2f ms", float64(time.Since(start).Microseconds())/1000)
+		c.Response().SetBodyRaw(bytes.Replace(body, renderTimePlaceholder, []byte(elapsed), 1))
+	}
+	return err
+}
+
+// page describes a public page: its route, template and the text used for the
+// <title>, meta description and social previews. Pages with InSitemap set are
+// listed in /sitemap.xml.
+type page struct {
+	Path        string
+	View        string
+	Title       string
+	Description string
+	InSitemap   bool
+}
+
+var pages = []page{
+	{"/", "index", "Projects & Work",
+		"Ben Mercer's portfolio: web and software projects, laser tag arena upgrades and social media work.", true},
+	{"/projects/websites", "projects/websites", "Web & Software Projects",
+		"Software I've built, including Lanyard (a CRM and staff management system), a real-time laser tag scoreboard and a Discord bot.", true},
+	{"/projects/lasertag", "projects/lasertag", "Laser Tag Arena",
+		"Repairs, lighting and before-and-after makeovers from a laser tag arena: hardware fixes, UV art, projectors and effects.", true},
+	{"/projects/socialmedia", "projects/socialmedia", "Social Media",
+		"Social media campaigns and posts I designed for a family entertainment centre.", true},
+	{"/projects/portfolio", "projects/portfolio", "Portfolio", "", false},
+	{"/projects/software", "projects/software", "Software Development", "", false},
+}
+
+func siteURL() string {
+	if u := os.Getenv("SITE_URL"); u != "" {
+		return strings.TrimRight(u, "/")
+	}
+	return "https://benjaminmercer.co.uk"
+}
+
+func sitemap(c *fiber.Ctx) error {
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
+	b.WriteString(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` + "\n")
+	urls := []string{}
+	for _, p := range pages {
+		if p.InSitemap {
+			urls = append(urls, p.Path)
+		}
+	}
+	urls = append(urls, "/projects/blogs")
+	for _, u := range urls {
+		b.WriteString("  <url><loc>" + siteURL() + u + "</loc></url>\n")
+	}
+	b.WriteString("</urlset>\n")
+	c.Set(fiber.HeaderContentType, fiber.MIMEApplicationXMLCharsetUTF8)
+	return c.SendString(b.String())
+}
+
+func robots(c *fiber.Ctx) error {
+	return c.SendString("User-agent: *\nDisallow: /api/\nDisallow: /logs\n\nSitemap: " + siteURL() + "/sitemap.xml\n")
 }
 
 func main() {
@@ -43,35 +108,33 @@ func main() {
 
 	app := fiber.New(fiber.Config{
 		Views: engine,
+		// Makes the SiteURL and Path locals below available to every template.
+		PassLocalsToViews: true,
 	})
 
 	engine.Reload(true)
 
+	app.Use(requestTimer)
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("SiteURL", siteURL())
+		c.Locals("Path", c.Path())
+		return c.Next()
+	})
+
 	app.Static("/static", "./static")
-
-	app.Get("/", func(c *fiber.Ctx) error {
-		return renderWithTime(c, "index", fiber.Map{"Title": "Home"}, "layout/base")
+	app.Get("/favicon.ico", func(c *fiber.Ctx) error {
+		c.Set(fiber.HeaderCacheControl, "public, max-age=604800")
+		return c.SendFile("./static/favicon.ico")
 	})
+	app.Get("/robots.txt", robots)
+	app.Get("/sitemap.xml", sitemap)
 
-	app.Get("/projects/portfolio", func(c *fiber.Ctx) error {
-		return renderWithTime(c, "projects/portfolio", fiber.Map{"Title": "Portfolio"}, "layout/base")
-	})
-
-	app.Get("/projects/lasertag", func(c *fiber.Ctx) error {
-		return renderWithTime(c, "projects/lasertag", fiber.Map{"Title": "Laser Tag"}, "layout/base")
-	})
-
-	app.Get("/projects/socialmedia", func(c *fiber.Ctx) error {
-		return renderWithTime(c, "projects/socialmedia", fiber.Map{"Title": "Social Media"}, "layout/base")
-	})
-
-	app.Get("/projects/websites", func(c *fiber.Ctx) error {
-		return renderWithTime(c, "projects/websites", fiber.Map{"Title": "Web Development"}, "layout/base")
-	})
-
-	app.Get("/projects/software", func(c *fiber.Ctx) error {
-		return renderWithTime(c, "projects/software", fiber.Map{"Title": "Software Development"}, "layout/base")
-	})
+	for _, p := range pages {
+		p := p
+		app.Get(p.Path, func(c *fiber.Ctx) error {
+			return c.Render(p.View, fiber.Map{"Title": p.Title, "Description": p.Description}, "layout/base")
+		})
+	}
 
 	app.Get("/logs", middleware.AuthMiddleware, handlers.RenderLogsPage)
 
@@ -109,6 +172,10 @@ func main() {
 	background.StartPublicIpValidator()
 
 	fmt.Println("Background public IP validator started.")
+
+	background.StartDatabaseBackups()
+
+	fmt.Println("Background database backups started.")
 
 	app.Listen("0.0.0.0:3000")
 }

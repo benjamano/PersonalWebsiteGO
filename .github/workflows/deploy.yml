@@ -4,23 +4,17 @@ on:
   push:
     branches: [ main ]
 
+# Never run two deploys at once; a newer push waits for the running one.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: self-hosted
 
     steps:
-    # Stop the service first if it exists
-    - name: SSH Stop service
-      uses: appleboy/ssh-action@v1.0.3
-      with:
-        host: ${{ secrets.SERVER_HOST }}
-        username: ${{ secrets.SERVER_USER }}
-        key: ${{ secrets.DEPLOY_KEY }}
-        port: 22
-        script: |
-          sudo systemctl stop myapp || echo "Service not running"
-
-    # Install Go locally for the user (no sudo required)
+    # Install Go only when the wanted version isn't already there
     - name: SSH Install Go (user-local)
       uses: appleboy/ssh-action@v1.0.3
       with:
@@ -29,17 +23,22 @@ jobs:
         key: ${{ secrets.DEPLOY_KEY }}
         port: 22
         script: |
-          GO_VERSION="1.23.6"
+          set -e
+          GO_VERSION="1.25.0"
+          if [ "$($HOME/go/go/bin/go env GOVERSION 2>/dev/null)" = "go${GO_VERSION}" ]; then
+              echo "Go ${GO_VERSION} already installed"
+              exit 0
+          fi
           mkdir -p ~/go
-          wget https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz -O /tmp/go.tar.gz
+          wget -q https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz -O /tmp/go.tar.gz
           rm -rf ~/go/go
           tar -C ~/go -xzf /tmp/go.tar.gz
           rm /tmp/go.tar.gz
-          export PATH=$HOME/go/go/bin:$PATH
-          go version
+          $HOME/go/go/bin/go version
 
-    # Clone or update repo
-    - name: SSH Clone or update repo
+    # Update the code and build a new binary while the current site keeps running.
+    # If anything here fails, the job stops and the old binary is still serving.
+    - name: SSH Update repo and build
       uses: appleboy/ssh-action@v1.0.3
       with:
         host: ${{ secrets.SERVER_HOST }}
@@ -47,31 +46,18 @@ jobs:
         key: ${{ secrets.DEPLOY_KEY }}
         port: 22
         script: |
-          if [ ! -d "/home/ben/PersonalWebsiteGO" ]; then
+          set -e
+          export PATH=$HOME/go/go/bin:$PATH
+          if [ ! -d "/home/ben/PersonalWebsiteGO/.git" ]; then
               git clone https://github.com/benjamano/PersonalWebsiteGO /home/ben/PersonalWebsiteGO
-              echo "Repo cloned"
-          else
-              cd /home/ben/PersonalWebsiteGO
-              git reset --hard
-              git clean -fd
-              git pull origin main
-              echo "Repo updated"
           fi
-
-    # Build the Go app using user-local Go
-    - name: SSH Build app
-      uses: appleboy/ssh-action@v1.0.3
-      with:
-        host: ${{ secrets.SERVER_HOST }}
-        username: ${{ secrets.SERVER_USER }}
-        key: ${{ secrets.DEPLOY_KEY }}
-        port: 22
-        script: |
-          export PATH=$HOME/go/go/bin:$PATH
           cd /home/ben/PersonalWebsiteGO
-          go build -o myapp
-          chmod +x myapp
-          echo "App built"
+          git fetch origin main
+          git reset --hard origin/main
+          # -d without -x keeps ignored files: .env, website.db, backups/
+          git clean -fd
+          go build -o myapp.new .
+          echo "Built $(git rev-parse --short HEAD)"
 
     # Create or update systemd service
     - name: SSH Create systemd service
@@ -82,6 +68,7 @@ jobs:
         key: ${{ secrets.DEPLOY_KEY }}
         port: 22
         script: |
+          set -e
           sudo tee /etc/systemd/system/myapp.service > /dev/null <<EOF
           [Unit]
           Description=Personal Website Go App
@@ -103,10 +90,10 @@ jobs:
 
           sudo systemctl daemon-reload
           sudo systemctl enable myapp
-          echo "Service created and enabled"
 
-    # Start/restart the service
-    - name: SSH Restart service
+    # Swap in the new binary and restart: the only moment the site is down.
+    # The app backs up website.db to backups/ as it starts.
+    - name: SSH Swap binary and restart
       uses: appleboy/ssh-action@v1.0.3
       with:
         host: ${{ secrets.SERVER_HOST }}
@@ -114,6 +101,20 @@ jobs:
         key: ${{ secrets.DEPLOY_KEY }}
         port: 22
         script: |
+          set -e
+          cd /home/ben/PersonalWebsiteGO
+          if [ -f myapp ]; then cp myapp myapp.previous; fi
+          mv myapp.new myapp
           sudo systemctl restart myapp
-          sudo systemctl status myapp
+          sleep 3
+          if ! sudo systemctl is-active --quiet myapp; then
+              echo "New build failed to start; rolling back"
+              sudo journalctl -u myapp -n 30 --no-pager || true
+              tail -n 30 myapp.log || true
+              if [ -f myapp.previous ]; then
+                  mv myapp.previous myapp
+                  sudo systemctl restart myapp
+              fi
+              exit 1
+          fi
           echo "Service restarted"

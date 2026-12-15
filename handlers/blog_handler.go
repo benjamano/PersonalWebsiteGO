@@ -121,9 +121,10 @@ func RenderBlogsPage(c *fiber.Ctx) error {
 	if err != nil {
 		fmt.Println("Error fetching blogs:", err)
 		return c.Render("projects/blogs", fiber.Map{
-			"Title": "Blogs",
-			"Blogs": []models.Blog{},
-			"Error": "Failed to load blogs",
+			"Title":       "Project Blogs",
+			"Description": "Write-ups and notes on the software projects I'm working on.",
+			"Blogs":       []models.Blog{},
+			"Error":       "Failed to load blogs",
 		}, "layout/base")
 	}
 	defer rows.Close()
@@ -142,7 +143,8 @@ func RenderBlogsPage(c *fiber.Ctx) error {
 	}
 
 	return c.Render("projects/blogs", fiber.Map{
-		"Title": "Blogs",
-		"Blogs": blogs,
+		"Title":       "Project Blogs",
+		"Description": "Write-ups and notes on the software projects I'm working on.",
+		"Blogs":       blogs,
 	}, "layout/base")
 }

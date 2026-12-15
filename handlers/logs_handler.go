@@ -28,6 +28,7 @@ func RenderLogsPage(c *fiber.Ctx) error {
 	}
 
 	return c.Render("logs/logs", fiber.Map{
-		"logs": logs,
+		"Title": "Logs",
+		"logs":  logs,
 	}, "layout/base")
 }
