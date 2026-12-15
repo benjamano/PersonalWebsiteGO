@@ -30,3 +30,12 @@ go.work
 *.swp
 *.swo
 *~
+
+# Database backups (see background.StartDatabaseBackups)
+backups/
+
+# Server build output and logs (kept across deploys by git clean -fd)
+myapp
+myapp.new
+myapp.previous
+myapp.log

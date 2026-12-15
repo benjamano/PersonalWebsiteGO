@@ -12,7 +12,9 @@ var DB *sql.DB
 // InitDatabase initializes the SQLite database
 func InitDatabase() error {
 	var err error
-	DB, err = sql.Open("sqlite", "./website.db")
+	// busy_timeout makes concurrent writers (background jobs, backups) wait
+	// for the lock instead of failing at once with SQLITE_BUSY.
+	DB, err = sql.Open("sqlite", "file:./website.db?_pragma=busy_timeout(5000)")
 	if err != nil {
 		return err
 	}
