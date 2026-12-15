@@ -4,13 +4,27 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta property="og:title" content="Benjamin Mercer" />
-    <meta property="og:image" content="https://benjaminmercer.co.uk/static/images/LaserTagPrev.png" />
-    <meta property="og:image:width" content="4000" />
-    <meta property="og:image:height" content="2086" />
-    <meta property="og:url" content="https://benjaminmercer.co.uk" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{.Title}}</title>
+    {{- $title := "Ben Mercer" -}}
+    {{- if .Title}}{{$title = printf "%s | Ben Mercer" .Title}}{{end -}}
+    {{- $description := or .Description "Ben Mercer's portfolio: web and software projects, laser tag arena upgrades and social media work." -}}
+    {{- $url := printf "%s%s" .SiteURL .Path -}}
+    {{- $image := printf "%s%s" .SiteURL (or .Image "/static/images/og-image.jpg") }}
+    <title>{{$title}}</title>
+    <meta name="description" content="{{$description}}">
+    <link rel="canonical" href="{{$url}}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Ben Mercer">
+    <meta property="og:title" content="{{$title}}">
+    <meta property="og:description" content="{{$description}}">
+    <meta property="og:url" content="{{$url}}">
+    <meta property="og:image" content="{{$image}}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{$title}}">
+    <meta name="twitter:description" content="{{$description}}">
+    <meta name="twitter:image" content="{{$image}}">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css" rel="stylesheet"
         crossorigin="anonymous">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"
@@ -19,10 +33,18 @@
     <script src="https://kit.fontawesome.com/9d35a24d36.js" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="/static/css/site.css" id="stylesheet">
-    <link rel="icon" href="/static/images/SmallLogo.png">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="icon" href="/static/images/SmallLogo.png" type="image/png">
+    <link rel="apple-touch-icon" href="/static/images/apple-touch-icon.png">
 </head>
 
 <body>
+    <script>
+        // Runs before anything is painted, so dark mode users don't see a flash of the light theme.
+        if ((localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark') {
+            document.body.classList.add('dark-mode');
+        }
+    </script>
     <div class="modal fade" id="loginModal" tabindex="-1" aria-labelledby="loginModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
@@ -131,25 +153,23 @@
             </button>
         </div>
         <div class="col-md-4 text-center">
-            {{if .RenderTime}}
             <span class="text-body-secondary">
-                Rendered in {{.RenderTime}} seconds via GoLang running on my home server
+                Rendered in __RENDER_TIME__ via GoLang running on my home server
             </span>
-            {{end}}
         </div>
         <div class="col-md-4">
             <div class="d-flex flex-column align-items-center align-items-md-end">
                 <ul class="nav d-flex flex-row justify-content-center justify-content-md-end list-unstyled w-100 pb-2 mb-0">
                     <li class="ms-3">
-                        <a class="bi bi-envelope-fill" href="mailto:benmercer76@btinternet.com" target="_blank"
+                        <a class="bi bi-envelope-fill" aria-label="Email Ben" rel="noopener noreferrer" href="mailto:benmercer76@btinternet.com" target="_blank"
                             style="font-size: 1.5rem;"></a>
                     </li>
                     <li class="ms-3">
-                        <a class="bi bi-github" href="https://github.com/benjamano" target="_blank"
+                        <a class="bi bi-github" aria-label="Ben on GitHub" rel="noopener noreferrer" href="https://github.com/benjamano" target="_blank"
                             style="font-size: 1.5rem;"></a>
                     </li>
                     <li class="ms-3">
-                        <a class="bi bi-linkedin" href="https://www.linkedin.com/in/ben-mercer-7aa128267/" target="_blank"
+                        <a class="bi bi-linkedin" aria-label="Ben on LinkedIn" rel="noopener noreferrer" href="https://www.linkedin.com/in/ben-mercer-7aa128267/" target="_blank"
                             style="font-size: 1.5rem;"></a>
                     </li>
                 </ul>

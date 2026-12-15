@@ -6,6 +6,7 @@ import (
 
 func RenderServerStatusPage(c *fiber.Ctx) error {
 	return c.Render("servicestatus/servicestatus", fiber.Map{
-		"Title": "Service Status",
+		"Title":       "Service Status",
+		"Description": "Live status of the services running on my home server.",
 	}, "layout/base")
 }
